@@ -448,7 +448,7 @@ function ProjectModal({ project, onClose }: { project: ProjectBrief; onClose: ()
 export default function Tracker() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [sessionError, setSessionError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
   const [browsing, setBrowsing] = useState(() =>
     /^#availability\/poll\/[a-zA-Z0-9_-]{10,64}$/.test(window.location.hash),
   );
@@ -461,11 +461,11 @@ export default function Tracker() {
           setAuthReady(true);
           if (nextSession) {
             setBrowsing(false);
-            setSessionError("");
+            setAuthMessage("");
           }
         },
         (message) => {
-          setSessionError(message);
+          setAuthMessage(message);
           setAuthReady(true);
         },
       ),
@@ -485,7 +485,8 @@ export default function Tracker() {
     return (
       <AuthPanel
         onBrowse={() => setBrowsing(true)}
-        sessionError={sessionError}
+        message={authMessage}
+        setMessage={setAuthMessage}
       />
     );
   }

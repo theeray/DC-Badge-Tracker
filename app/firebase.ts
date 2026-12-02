@@ -278,8 +278,20 @@ export async function registerWithInstitutionalEmail(
       normalizeEmail(email),
       password,
     )).user,
-    updateName: (user) => updateProfile(user, { displayName: name }),
-    sendVerification: (user) => sendEmailVerification(user),
+    updateName: async (user) => {
+      try {
+        await updateProfile(user, { displayName: name });
+      } catch (error) {
+        throw new Error(`Your password was created, but your name could not be saved. ${readableFirebaseError(error)} Use Sign in with that password to request verification.`);
+      }
+    },
+    sendVerification: async (user) => {
+      try {
+        await sendEmailVerification(user);
+      } catch (error) {
+        throw new Error(`Your password was created. ${readableFirebaseError(error)} Use Sign in with that password to request another verification email.`);
+      }
+    },
     signOut: async (user) => {
       if (auth.currentUser?.uid === user.uid) await signOut(auth);
     },
@@ -301,12 +313,11 @@ export async function signInWithInstitutionalEmail(
       await reload(credential.user);
       if (!credential.user.emailVerified) {
         let message =
-          "Verification email sent. Open it in your institutional inbox, verify the address, then sign in again.";
+          "Verification email sent. Check the inbox and junk folder for the address you entered, verify it, then sign in again.";
         try {
           await sendEmailVerification(credential.user);
-        } catch {
-          message =
-            "Please verify your approved email before signing in. If the verification message is not in your inbox, wait a moment and try signing in again to resend it.";
+        } catch (error) {
+          message = `Your email still needs verification. The new verification email could not be requested. ${readableFirebaseError(error)}`;
         }
         throw new Error(message);
       }
@@ -351,7 +362,22 @@ export async function ensureProfile(user: User): Promise<UserProfile> {
   }
 
   const profileReference = doc(db, "users", user.uid);
-  const existing = await getDoc(profileReference);
+  const readActivationApproval = async () => {
+    const approval = await getDoc(doc(db, "approvedUsers", email));
+    const data = approval.exists() ? approval.data() : null;
+    const role = resolveNewAccountRole(email, user.emailVerified, data ? {
+      active: data.active === true,
+      role: data.role as AppRole,
+    } : null);
+    return { role, displayName: data?.displayName };
+  };
+  const existing = await getDoc(profileReference).catch(async (error: unknown) => {
+    if (error && typeof error === "object" && "code" in error && error.code === "permission-denied") {
+      // A verified user may still read their own approval when profile access is denied.
+      await readActivationApproval();
+    }
+    throw error;
+  });
   if (existing.exists()) {
     const profile = profileFromDocument(existing.id, existing.data());
     if (!profile.active) {
@@ -360,15 +386,10 @@ export async function ensureProfile(user: User): Promise<UserProfile> {
     return profile;
   }
 
-  const approvalReference = doc(db, "approvedUsers", email);
-  const approval = await getDoc(approvalReference);
-  const approvalData = approval.exists() ? approval.data() : null;
-  const role = resolveNewAccountRole(email, user.emailVerified, approvalData ? {
-    active: approvalData.active === true,
-    role: approvalData.role as AppRole,
-  } : null);
+  const approval = await readActivationApproval();
+  const role = approval.role;
   const displayName = user.displayName?.trim()
-    || String(approvalData?.displayName ?? email.split("@")[0]).trim();
+    || String(approval.displayName ?? email.split("@")[0]).trim();
   if (!displayName || displayName.length > 160) {
     throw new Error("Your account name must use 1–160 characters. Contact a faculty director for help.");
   }
@@ -1232,9 +1253,6 @@ export async function restoreSelfReportedSkill(report: SelfReportedSkill) {
 }
 
 export function readableFirebaseError(error: unknown) {
-  if (error instanceof Error && !error.message.startsWith("Firebase:")) {
-    return error.message;
-  }
   const code =
     typeof error === "object" && error && "code" in error
       ? String(error.code)
@@ -1245,10 +1263,17 @@ export function readableFirebaseError(error: unknown) {
     "auth/invalid-credential": "The email or password is incorrect.",
     "auth/invalid-email": "Enter a valid email address.",
     "auth/too-many-requests":
-      "Firebase temporarily paused sign-in attempts. Please wait a few minutes.",
+      "Too many attempts. Wait before trying again.",
+    "auth/network-request-failed": "Check your internet connection and try again.",
+    "unavailable": "DC Central could not reach the account database. Try again when the connection is available.",
+    "auth/user-disabled": "Sign-in is disabled for this account. Contact a faculty director.",
+    "auth/quota-exceeded": "The service has reached its request limit. Contact a faculty director if this continues.",
+    "auth/operation-not-allowed": "This sign-in service is unavailable. Contact a faculty director.",
     "auth/weak-password": "Use a password with at least six characters.",
     "permission-denied":
       "This account does not have permission for that action.",
   };
-  return messages[code] ?? "Firebase could not complete that request. Please try again.";
+  if (messages[code]) return messages[code];
+  if (error instanceof Error && !error.message.startsWith("Firebase:")) return error.message;
+  return "Firebase could not complete that request. Please try again.";
 }

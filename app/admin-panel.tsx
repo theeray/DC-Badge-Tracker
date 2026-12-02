@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { buildAccessRoster, normalizeAccountEmail } from "./account-access";
+import { automaticMenteeNotice, buildAccessRoster, normalizeAccountEmail } from "./account-access";
 import {
   readableFirebaseError,
   resetMenteeProgress,
@@ -217,8 +217,7 @@ export default function AdminPanel({
             Approve member emails, assign roles, pause access, and manage
             mentee records. Every active mentor and faculty director can review
             every active mentee. Members create and reset their own passwords.
-            Verified @live.bemidjistate.edu and @go.minnstate.edu addresses join
-            automatically as mentees. Other addresses and all mentor/director
+            {automaticMenteeNotice} Other addresses and all mentor/director
             roles still need your approval. Paused accounts stay paused.
           </p>
         </div>

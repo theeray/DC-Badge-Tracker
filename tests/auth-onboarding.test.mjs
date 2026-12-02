@@ -5,18 +5,72 @@ import test from "node:test";
 import ts from "typescript";
 import * as access from "../app/account-access.ts";
 
+// Preserve hook state between renders so a late session error reaches a form
+// that is already mounted and still contains the member's email.
+test("open sign-in form displays late approval errors and repeated attempts", () => {
+  const slots = [];
+  let slot = 0;
+  const react = {
+    useState(initial) {
+      const index = slot++;
+      if (index === slots.length) slots.push(initial);
+      return [slots[index], (value) => { slots[index] = value; }];
+    },
+  };
+  const jsx = (type, props) => ({ type, props });
+  const module = { exports: {} };
+  const code = ts.transpileModule(
+    readFileSync(new URL("../app/auth-panel.tsx", import.meta.url), "utf8"),
+    { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } },
+  ).outputText;
+  vm.runInNewContext(code, {
+    exports: module.exports, module,
+    require(name) {
+      if (name === "react") return react;
+      if (name === "./account-access") return access;
+      if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
+      if (name === "./firebase") return {};
+      throw new Error(`Unexpected dependency: ${name}`);
+    },
+  });
+  function find(node, match) {
+    if (!node?.props) return;
+    if (match(node.props)) return node.props;
+    for (const child of [node.props.children].flat()) {
+      const result = find(child, match);
+      if (result) return result;
+    }
+  }
+  function render(message) {
+    slot = 0;
+    return module.exports.default({ message, setMessage() {}, onBrowse() {} });
+  }
+  const emailInput = (props) => props.type === "email";
+  const status = (props) => props.role === "status";
+  const initial = render("");
+  assert.equal(find(initial, status), undefined);
+  find(initial, emailInput).onChange({ target: { value: "member@example.org" } });
+  for (const message of ["Contact a faculty director.", "", "Contact a faculty director."]) {
+    const form = render(message);
+    assert.equal(find(form, emailInput).value, "member@example.org");
+    assert.equal(find(form, status)?.children ?? "", message);
+  }
+});
+
 function deferred() {
   let resolve;
   const promise = new Promise((complete) => { resolve = complete; });
   return { promise, resolve };
 }
 
-test("automatic admission matches only the two exact normalized email domains", () => {
-  for (const address of ["student@live.bemidjistate.edu", "student@go.minnstate.edu", " Student@LIVE.BEMIDJISTATE.EDU "]) {
+const expectedDomains = ["bemidjistate.edu", "live.bemidjistate.edu", "minnstate.edu", "go.minnstate.edu"];
+
+test("automatic admission matches only the four exact normalized email domains", () => {
+  for (const address of [...expectedDomains.map((domain) => "student@" + domain), " Student@MINNSTATE.EDU "]) {
     assert.equal(access.isAutomaticMenteeEmail(address), true, address);
   }
   for (const address of [
-    "student@bemidjistate.edu", "student@gmail.com", "student@go.minnesota.edu",
+    "student@other.bemidjistate.edu", "student@other.minnstate.edu", "student@gmail.com", "student@go.minnesota.edu",
     "student@sub.live.bemidjistate.edu", "student@live.bemidjistate.edu.example.com",
     "student@evilgo.minnstate.edu", "student@go.minnstate.edu.evil", "@go.minnstate.edu",
     "student@@go.minnstate.edu", "stu dent@go.minnstate.edu", "go.minnstate.edu", "",
@@ -24,7 +78,8 @@ test("automatic admission matches only the two exact normalized email domains", 
 });
 
 test("new verified institutional members get only mentee and explicit approvals take precedence", () => {
-  for (const address of ["student@live.bemidjistate.edu", "student@go.minnstate.edu"]) {
+  for (const domain of expectedDomains) {
+    const address = "student@" + domain;
     assert.equal(access.resolveNewAccountRole(address, true, null), "mentee");
     assert.throws(() => access.resolveNewAccountRole(address, false, null), /verify/i);
     assert.throws(() => access.resolveNewAccountRole(address, true, { role: "mentee", active: false }), /paused/i);
@@ -105,7 +160,7 @@ function mockedFirebase(options = {}) {
       assert.equal(auth.currentUser, candidate, "Verification still has its authenticated user");
       state.events.push("send-verification");
       await options.beforeSend?.();
-      if (options.sendError) throw new Error("verification failed");
+      if (options.sendError) throw options.sendError === true ? new Error("verification failed") : options.sendError;
     },
     signOut: async () => {
       state.events.push("sign-out");
@@ -119,7 +174,10 @@ function mockedFirebase(options = {}) {
       // Firebase reload() emits this even when uid/token is unchanged.
       emitToken(candidate);
     },
-    sendPasswordResetEmail: async () => {},
+    sendPasswordResetEmail: async (_auth, email) => {
+      state.events.push(`reset:${email}`);
+      if (options.resetError) throw options.resetError;
+    },
   };
   user.getIdToken = async (forceRefresh) => {
     assert.equal(forceRefresh, true);
@@ -156,6 +214,7 @@ function mockedFirebase(options = {}) {
   vm.runInNewContext(code, {
     exports: module.exports,
     module,
+    Error, // Mocked SDK and access-policy modules share the app's Error constructor.
     require: (name) => {
       if (name === "firebase/app") return { getApps: () => [], initializeApp: () => ({}) };
       if (name === "firebase/auth") return authSdk;
@@ -187,7 +246,7 @@ for (const [failure, expectedEvents] of [
   test(`registration signs out temporary session after ${failure}`, async () => {
     const { api, auth, state, flushObservers } = mockedFirebase({ [failure]: true });
     api.watchAuthSession(() => {}, (error) => assert.fail(error));
-    await assert.rejects(api.registerWithInstitutionalEmail("student@go.minnstate.edu", "not-a-real-password", "Student"));
+    await assert.rejects(api.registerWithInstitutionalEmail("student@go.minnstate.edu", "not-a-real-password", "Student"), /password was created.*Use Sign in/i);
     await flushObservers();
     assert.deepEqual(state.events, expectedEvents);
     assert.equal(auth.currentUser, null);
@@ -444,4 +503,68 @@ test("pausing an auto-admitted account atomically saves the user and durable ema
   assert.deepEqual(state.events, ["batch-commit"]);
   assert.deepEqual(state.writes.map((entry) => entry.path), ["users/student", "approvedUsers/student@go.minnstate.edu"]);
   assert.ok(state.writes.every((entry) => entry.payload.active === false));
+});
+
+test("denied profile reads explain missing and paused approvals without admitting the member", async () => {
+  const denied = Object.assign(new Error("Missing or insufficient permissions."), { code: "permission-denied" });
+  for (const [email, approval, expected] of [
+    ["member@example.org", null, /needs approval/i],
+    ["member@go.minnstate.edu", { role: "mentee", active: false }, /paused/i],
+    ["member@example.org", { role: "mentee", active: true }, /does not have permission/i],
+    ["member@go.minnstate.edu", null, /does not have permission/i],
+  ]) {
+    const { api, state, auth, flushObservers } = mockedFirebase({
+      user: { uid: "verified", email, emailVerified: true },
+      beforeRead: (path) => { if (path === "users/verified") throw denied; },
+    });
+    if (approval) state.documents.set(`approvedUsers/${email}`, approval);
+    const messages = [];
+    const sessions = [];
+    api.watchAuthSession((session) => sessions.push(session), (message) => messages.push(message));
+    await api.signInWithInstitutionalEmail(email, "not-a-real-password");
+    await flushObservers();
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], expected);
+    assert.deepEqual(state.reads, ["users/verified", `approvedUsers/${email}`]);
+    assert.ok(sessions.every((session) => session === null));
+    assert.equal(auth.currentUser, null);
+    assert.equal(state.writes.length, 0);
+  }
+});
+
+test("database outage does not misreport missing approval", async () => {
+  const outage = Object.assign(new Error("Database unavailable"), { code: "unavailable" });
+  const { api, user, state } = mockedFirebase({
+    user: { uid: "verified", email: "member@example.org", emailVerified: true },
+    beforeRead: () => { throw outage; },
+  });
+  await assert.rejects(api.ensureProfile(user), (error) => error === outage);
+  assert.deepEqual(state.reads, ["users/verified"]);
+  assert.equal(state.writes.length, 0);
+});
+
+test("reset requests use the normalized email independently of verification and roster access", async () => {
+  for (const resetError of [null, Object.assign(new Error("Request throttled"), { code: "auth/too-many-requests" })]) {
+    const { api, auth, state } = mockedFirebase({ resetError });
+    const reset = api.requestPasswordReset(" Member@EXAMPLE.ORG ");
+    if (resetError) {
+      await assert.rejects(reset, (error) => error === resetError && /too many attempts/i.test(api.readableFirebaseError(error)));
+    } else {
+      await reset;
+    }
+    assert.deepEqual(state.events, ["reset:member@example.org"]);
+    assert.equal(auth.currentUser, null);
+    assert.equal(state.reads.length, 0);
+    assert.equal(state.writes.length, 0);
+  }
+});
+
+test("sign-in reports a throttled verification resend and closes the unverified session", async () => {
+  const sendError = Object.assign(new Error("Request throttled"), { code: "auth/too-many-requests" });
+  const { api, user, auth, state, flushObservers } = mockedFirebase({ sendError });
+  api.watchAuthSession(() => {}, (error) => assert.fail(error));
+  await assert.rejects(api.signInWithInstitutionalEmail(user.email, "not-a-real-password"), /verification email could not be requested.*too many attempts/i);
+  await flushObservers();
+  assert.equal(auth.currentUser, null);
+  assert.equal(state.writes.length, 0);
 });

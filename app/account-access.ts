@@ -8,9 +8,13 @@ export type AccessEntry = {
 };
 
 export const AUTOMATIC_MENTEE_DOMAINS = [
+  "bemidjistate.edu",
   "live.bemidjistate.edu",
+  "minnstate.edu",
   "go.minnstate.edu",
 ] as const;
+
+export const automaticMenteeNotice = `Verified addresses on ${AUTOMATIC_MENTEE_DOMAINS.map((domain) => "@" + domain).join(", ")} join automatically as mentees.`;
 
 export function normalizeAccountEmail(email: string) {
   return email.trim().toLowerCase();
@@ -47,7 +51,7 @@ export function resolveNewAccountRole(
   }
   if (isAutomaticMenteeEmail(email)) return "mentee";
   throw new Error(
-    "This email needs approval from a faculty director. Verified @live.bemidjistate.edu and @go.minnstate.edu addresses join automatically as mentees.",
+    `This email needs approval from a faculty director. ${automaticMenteeNotice}`,
   );
 }
 

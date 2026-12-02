@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { automaticMenteeNotice } from "./account-access";
 import {
   readableFirebaseError,
   registerWithInstitutionalEmail,
@@ -12,16 +13,17 @@ type AuthMode = "sign-in" | "register";
 
 export default function AuthPanel({
   onBrowse,
-  sessionError,
+  message,
+  setMessage,
 }: {
   onBrowse: () => void;
-  sessionError?: string;
+  message: string;
+  setMessage: (value: string) => void;
 }) {
   const [mode, setMode] = useState<AuthMode>("sign-in");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState(sessionError ?? "");
   const [busy, setBusy] = useState(false);
 
   const submit = async (event: React.FormEvent) => {
@@ -55,7 +57,7 @@ export default function AuthPanel({
     setMessage("");
     try {
       await requestPasswordReset(email);
-      setMessage("Password reset email sent.");
+      setMessage("Reset requested. If this address has a DC Central sign-in, check its inbox and junk folder for the reset link. If it never arrives, ask a faculty director to check the account email.");
     } catch (error) {
       setMessage(readableFirebaseError(error));
     } finally {
@@ -120,7 +122,7 @@ export default function AuthPanel({
           <p>
             {mode === "sign-in"
               ? "Use the email and password you created for this app. If your email is unverified, signing in attempts to resend verification."
-              : "Verified @live.bemidjistate.edu and @go.minnstate.edu addresses join automatically as mentees. Other addresses need faculty-director approval. Choose your own password; this does not use MinnState or Outlook sign-in."}
+              : `${automaticMenteeNotice} Other addresses need faculty-director approval. Create a password for DC Central.`}
           </p>
         </div>
 

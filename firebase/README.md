@@ -6,7 +6,7 @@ The application uses Firebase Authentication, Cloud Firestore, and Firebase Host
 
 1. A person creates their own password in the app. This is a separate DC Central password, not campus SSO.
 2. Firebase sends an email-verification link. After opening it, the person returns to **Sign in**.
-3. A verified address on exactly `live.bemidjistate.edu` or `go.minnstate.edu` can activate automatically as a **mentee**, without a manual approval record. Subdomains and lookalike domains do not qualify.
+3. A verified address on one of the four exact domains (`bemidjistate.edu`, `live.bemidjistate.edu`, `minnstate.edu`, and `go.minnstate.edu`) can activate automatically as a **mentee**, without a manual approval record. Subdomains and lookalike domains do not qualify.
 4. Other addresses still need an active `approvedUsers/{email}` record created by a director. Existing manually approved external addresses remain supported. Active manual approvals supply their assigned role; only directors can assign mentor/director roles.
 5. An existing activated account keeps its role and records. Existing inactive profiles and paused approval records do not gain an automatic replacement account.
 
@@ -28,7 +28,7 @@ See [the director handover guide](../docs/DIRECTOR_HANDOVER.md) for the editable
 
 ## Deploying account-access changes
 
-From an authenticated Firebase CLI session, run `FIREBASE_HOSTING_UPLOAD_CONCURRENCY=1 npm run deploy:firebase:access`. This runs the application tests and build, publishes the Firestore rules, then publishes only the main `dc-central` Hosting site. It does not reset accounts or records, change billing, or replace the older sites' redirects. Review the rules and pilot the two allowed domains before a broader rollout.
+From an authenticated Firebase CLI session, run `FIREBASE_HOSTING_UPLOAD_CONCURRENCY=1 npm run deploy:firebase:access`. This runs the application tests and build, publishes the Firestore rules, then publishes only the main `dc-central` Hosting site. It does not reset accounts or records, change billing, or replace the older sites' redirects. Review the rules and pilot the four allowed domains before a broader rollout.
 
 ## Collections
 
@@ -86,6 +86,6 @@ Deploy `firestore.rules` and `firestore.indexes.json` before inviting pilot user
 11. Have one student save a member profile; confirm another student cannot read it while a mentor can filter it and export the matching CSV.
 12. Add faculty test progress and a faculty test badge; confirm neither record is readable from mentor or mentee accounts.
 13. Create a DC Meet poll, respond from a second member account, verify the ranked overlap, choose a time as the organizer, and confirm responses reopen only after the organizer reopens the poll.
-14. Test automatic activation with each of the two exact domains. Confirm unverified, lookalike-domain, and paused accounts cannot activate; confirm existing manual mentor/director roles remain unchanged.
+14. Test automatic activation with each of the four exact domains. Confirm unverified, lookalike-domain, and paused accounts cannot activate; confirm existing manual mentor/director roles remain unchanged.
 
 Account names and email addresses are live operational data and must not be committed to this public repository.

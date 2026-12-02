@@ -3,7 +3,7 @@ rules_version = '2';
 // Account bootstrap: users/{uid} contains displayName (nonblank <=160), email
 // (nonblank <=254), role (mentee|mentor|director), active (bool), createdAt and
 // updatedAt (timestamps). New accounts require all six fields. Verified exact
-// live.bemidjistate.edu/go.minnstate.edu emails without a manual approval may
+// BSU and MinnState domains listed in automaticallyApprovedMenteeForSelf may
 // create only their own active mentee profile. Any manual approval takes
 // precedence, including inactive approvals. approvedUsers stays director-only
 // for writes. Legacy activated profiles may lack createdAt; updates preserve
@@ -726,7 +726,7 @@ service cloud.firestore {
       return verifiedEmail()
         && request.auth.token.email.size() <= 254
         && request.auth.token.email.lower().matches(
-          '^[^@\\s]+@(live[.]bemidjistate[.]edu|go[.]minnstate[.]edu)$'
+          '^[^@\\s]+@((live[.])?bemidjistate[.]edu|(go[.])?minnstate[.]edu)$'
         )
         // Do not let a domain match bypass a director's pause or assigned role.
         && !exists(approvalPath(request.auth.token.email.lower()));
