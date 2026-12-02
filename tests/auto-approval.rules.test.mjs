@@ -6,6 +6,7 @@ import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, server
 
 // A separate test project isolates setup/cleanup from the existing parallel suites.
 const projectId = "digital-corps-autoapproval-rules-test";
+const automaticDomains = ["bemidjistate.edu", "live.bemidjistate.edu", "minnstate.edu", "go.minnstate.edu"];
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? "127.0.0.1:8080").split(":");
 let environment;
 let nextId = 0;
@@ -22,7 +23,7 @@ before(async () => {
 });
 after(async () => environment?.cleanup());
 
-for (const domain of ["live.bemidjistate.edu", "go.minnstate.edu"]) {
+for (const domain of automaticDomains) {
   test(`verified exact ${domain} can bootstrap only its own mentee profile without manual approval`, async () => {
     const person = identity(`new.student+test@${domain}`);
     const db = auth(person);
@@ -63,7 +64,7 @@ test("exact-domain comparison normalizes auth email case while storing canonical
 });
 
 for (const email of [
-  "student@bemidjistate.edu", "student@gmail.com", "student@my.anokaramsey.edu",
+  "student@other.bemidjistate.edu", "student@other.minnstate.edu", "student@gmail.com", "student@my.anokaramsey.edu",
   "student@go.minnesota.edu", "student@notlive.bemidjistate.edu", "student@sub.live.bemidjistate.edu",
   "student@live.bemidjistate.edu.attacker.test", "student@go.minnstate.edu.attacker.test",
   "student@sub.go.minnstate.edu", "student@@live.bemidjistate.edu", "@live.bemidjistate.edu",
@@ -119,7 +120,7 @@ test("new accounts enforce all six fields, schema, names and server timestamps",
   }
 });
 
-for (const domain of ["live.bemidjistate.edu", "go.minnstate.edu"]) {
+for (const domain of automaticDomains) {
   test(`inactive manual approval blocks automatic ${domain} bootstrap`, async () => {
     const person = identity(`paused@${domain}`);
     await approve(person, "mentee", false);

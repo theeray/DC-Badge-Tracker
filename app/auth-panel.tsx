@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { automaticMenteeNotice } from "./account-access";
 import {
   readableFirebaseError,
   registerWithInstitutionalEmail,
@@ -121,7 +122,7 @@ export default function AuthPanel({
           <p>
             {mode === "sign-in"
               ? "Use the email and password you created for this app. If your email is unverified, signing in attempts to resend verification."
-              : "Verified @live.bemidjistate.edu and @go.minnstate.edu addresses join automatically as mentees. Other addresses need faculty-director approval. Choose your own password; this does not use MinnState or Outlook sign-in."}
+              : `${automaticMenteeNotice} Other addresses need faculty-director approval. Create a password for DC Central.`}
           </p>
         </div>
 

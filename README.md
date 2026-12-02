@@ -4,7 +4,7 @@ A shared Digital Corps workspace for onboarding, learning, projects, hours, team
 
 ## Production behavior
 
-- Members create their own Firebase email/password account and verify their email. Verified `@live.bemidjistate.edu` and `@go.minnstate.edu` addresses can activate automatically as mentees; other addresses and privileged roles require faculty-director approval.
+- Members create their own Firebase email/password account and verify their email. Verified addresses on `bemidjistate.edu`, `live.bemidjistate.edu`, `minnstate.edu`, and `go.minnstate.edu` can activate automatically as mentees. Other addresses and privileged roles require faculty-director approval.
 - Mentees update only their own progress.
 - Mentors can view mentee progress and add or remove their own skill endorsements, but cannot change progress.
 - Faculty directors approve accounts, assign roles, pause access, and administer records.

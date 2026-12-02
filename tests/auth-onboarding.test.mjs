@@ -27,6 +27,7 @@ test("open sign-in form displays late approval errors and repeated attempts", ()
     exports: module.exports, module,
     require(name) {
       if (name === "react") return react;
+      if (name === "./account-access") return access;
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
       if (name === "./firebase") return {};
       throw new Error(`Unexpected dependency: ${name}`);
@@ -62,12 +63,14 @@ function deferred() {
   return { promise, resolve };
 }
 
-test("automatic admission matches only the two exact normalized email domains", () => {
-  for (const address of ["student@live.bemidjistate.edu", "student@go.minnstate.edu", " Student@LIVE.BEMIDJISTATE.EDU "]) {
+const expectedDomains = ["bemidjistate.edu", "live.bemidjistate.edu", "minnstate.edu", "go.minnstate.edu"];
+
+test("automatic admission matches only the four exact normalized email domains", () => {
+  for (const address of [...expectedDomains.map((domain) => "student@" + domain), " Student@MINNSTATE.EDU "]) {
     assert.equal(access.isAutomaticMenteeEmail(address), true, address);
   }
   for (const address of [
-    "student@bemidjistate.edu", "student@gmail.com", "student@go.minnesota.edu",
+    "student@other.bemidjistate.edu", "student@other.minnstate.edu", "student@gmail.com", "student@go.minnesota.edu",
     "student@sub.live.bemidjistate.edu", "student@live.bemidjistate.edu.example.com",
     "student@evilgo.minnstate.edu", "student@go.minnstate.edu.evil", "@go.minnstate.edu",
     "student@@go.minnstate.edu", "stu dent@go.minnstate.edu", "go.minnstate.edu", "",
@@ -75,7 +78,8 @@ test("automatic admission matches only the two exact normalized email domains", 
 });
 
 test("new verified institutional members get only mentee and explicit approvals take precedence", () => {
-  for (const address of ["student@live.bemidjistate.edu", "student@go.minnstate.edu"]) {
+  for (const domain of expectedDomains) {
+    const address = "student@" + domain;
     assert.equal(access.resolveNewAccountRole(address, true, null), "mentee");
     assert.throws(() => access.resolveNewAccountRole(address, false, null), /verify/i);
     assert.throws(() => access.resolveNewAccountRole(address, true, { role: "mentee", active: false }), /paused/i);
@@ -210,6 +214,7 @@ function mockedFirebase(options = {}) {
   vm.runInNewContext(code, {
     exports: module.exports,
     module,
+    Error, // Mocked SDK and access-policy modules share the app's Error constructor.
     require: (name) => {
       if (name === "firebase/app") return { getApps: () => [], initializeApp: () => ({}) };
       if (name === "firebase/auth") return authSdk;
