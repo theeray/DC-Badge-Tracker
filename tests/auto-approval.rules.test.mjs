@@ -41,6 +41,19 @@ for (const domain of ["live.bemidjistate.edu", "go.minnstate.edu"]) {
   });
 }
 
+test("verified members can read their own approval while a missing or paused approval blocks their profile", async () => {
+  const external = identity("external-member@example.org");
+  const paused = identity("paused-member@go.minnstate.edu");
+  await approve(paused, "mentee", false);
+  for (const person of [external, paused]) {
+    const db = auth(person);
+    await assertFails(getDoc(profileRef(db, person)));
+    const approval = await assertSucceeds(getDoc(doc(db, "approvedUsers", person.email)));
+    if (person === external) assert.equal(approval.exists(), false);
+    else assert.equal(approval.data().active, false);
+  }
+});
+
 test("exact-domain comparison normalizes auth email case while storing canonical email", async () => {
   const person = identity("Case.Student@LIVE.BEMIDJISTATE.EDU");
   const db = auth(person);

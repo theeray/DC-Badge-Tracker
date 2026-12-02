@@ -19,3 +19,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify account access against Firestore rules
+        run: npx --yes firebase-tools@15.28.2 emulators:exec --project digital-corps-autoapproval-rules-test --only firestore "node --test tests/auto-approval.rules.test.mjs"

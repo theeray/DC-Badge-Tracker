@@ -12,16 +12,17 @@ type AuthMode = "sign-in" | "register";
 
 export default function AuthPanel({
   onBrowse,
-  sessionError,
+  message,
+  setMessage,
 }: {
   onBrowse: () => void;
-  sessionError?: string;
+  message: string;
+  setMessage: (value: string) => void;
 }) {
   const [mode, setMode] = useState<AuthMode>("sign-in");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState(sessionError ?? "");
   const [busy, setBusy] = useState(false);
 
   const submit = async (event: React.FormEvent) => {
@@ -55,7 +56,7 @@ export default function AuthPanel({
     setMessage("");
     try {
       await requestPasswordReset(email);
-      setMessage("Password reset email sent.");
+      setMessage("Reset requested. If this address has a DC Central sign-in, check its inbox and junk folder for the reset link. If it never arrives, ask a faculty director to check the account email.");
     } catch (error) {
       setMessage(readableFirebaseError(error));
     } finally {
