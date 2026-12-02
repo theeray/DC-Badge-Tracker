@@ -92,6 +92,7 @@ export type AppRole = "mentee" | "mentor" | "director";
 
 export type UserProfile = {
   uid: string;
+  createdAtMillis?: number;
   displayName: string;
   email: string;
   role: AppRole;
@@ -214,8 +215,12 @@ function normalizeEmail(email: string) {
 }
 
 function profileFromDocument(uid: string, data: DocumentData): UserProfile {
+  const createdAtMillis = typeof data.createdAt?.toMillis === "function"
+    ? data.createdAt.toMillis()
+    : undefined;
   return {
     uid,
+    ...(Number.isFinite(createdAtMillis) ? { createdAtMillis } : {}),
     displayName: String(data.displayName ?? data.email ?? "Digital Corps member"),
     email: String(data.email ?? ""),
     role: data.role as AppRole,

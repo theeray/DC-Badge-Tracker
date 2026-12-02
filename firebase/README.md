@@ -18,6 +18,12 @@ The director roster includes activated profiles that have no manual approval rec
 
 The application never stores passwords. Firebase Authentication handles password hashing, reset links, and verification emails.
 
+### Give a member a fresh sign-in
+
+In **Accounts & records → Delete a sign-in**, enter the member's exact email, copy the command, and open the project Cloud Shell. The Google account that authorizes Cloud Shell needs permission to look up and delete Firebase Authentication users in `digital-corps-badge-tracker`. Review the list before typing `DELETE`.
+
+This removes the selected Authentication identity. The member can use **Create password** with the same address and verify it again. The new login gets a new UID. Approvals remain keyed by email, and existing hours, badges, coursework, and profile records stay under the previous UID. Use ordinary password recovery when the member needs to keep accessing that work.
+
 ## Faculty content editor
 
 Active, verified faculty directors can maintain tutorials, learning paths, practice projects, and onboarding/brand-resource links through **Content editor**. Each publication atomically saves a current `managedContent/{kind}--{key}` record and an immutable director-only revision. Archive/restore and republishing earlier versions preserve stable IDs and student records. Current managed content is readable only by active verified members; signed-out visitors use bundled resources.

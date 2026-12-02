@@ -472,6 +472,31 @@ test("auth-operation barrier releases queued work even if an operation fails", a
   assert.deepEqual(events, ["first", "second"]);
 });
 
+test("fresh-start roster actions select the latest UID and keep earlier records intact", async () => {
+  const email = "member@example.org";
+  const { api, state } = mockedFirebase();
+  const saved = { email, displayName: "Same Name", role: "mentee", active: true };
+  state.documents.set("users/old", { ...saved, role: "mentor" });
+  state.documents.set("users/new", { ...saved, createdAt: { toMillis: () => 2000 } });
+  const lookup = (uid) => api.ensureProfile({ uid, email, emailVerified: true });
+  const [oldProfile, newProfile] = await Promise.all([lookup("old"), lookup("new")]);
+  const previousDated = { ...oldProfile, uid: "middle", createdAtMillis: 1000 };
+  for (const profiles of [[newProfile, previousDated, oldProfile], [oldProfile, previousDated, newProfile]]) {
+    const match = access.indexRosterProfiles(profiles).get(email);
+    assert.equal(match.ambiguous, false);
+    assert.equal(match.profile.uid, "new");
+    assert.equal(access.buildAccessRoster([], [match.profile])[0].role, "mentee");
+  }
+  const paused = { ...newProfile, active: false };
+  assert.equal(access.indexRosterProfiles([paused, oldProfile]).get(email).profile.active, false);
+  for (const tied of [oldProfile, newProfile]) {
+    const match = access.indexRosterProfiles([tied, { ...tied, uid: "another-uid" }]).get(email);
+    assert.equal(match.ambiguous, true, "Tied timestamps or two undated profiles cannot identify the current UID");
+  }
+  assert.equal(state.documents.get("users/old").role, "mentor");
+  assert.equal(state.writes.length, 0);
+});
+
 test("existing roles and progress remain untouched and inactive profiles cannot be replaced", async () => {
   for (const role of ["mentee", "mentor", "director"]) {
     const { api, user, state } = mockedFirebase({ user: { uid: `existing-${role}`, email: "existing@example.org", emailVerified: true } });

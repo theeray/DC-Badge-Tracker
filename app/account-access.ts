@@ -55,6 +55,26 @@ export function resolveNewAccountRole(
   );
 }
 
+// Registration creates a new Firestore profile for each Auth UID. Only the
+// latest activation can represent the current member for an email address.
+export function indexRosterProfiles<T extends AccessEntry & { uid: string; createdAtMillis?: number }>(
+  profiles: readonly T[],
+) {
+  const byEmail = new Map<string, { profile: T; ambiguous: boolean }>();
+  for (const profile of profiles) {
+    const email = normalizeAccountEmail(profile.email);
+    const existing = byEmail.get(email);
+    const previousTime = existing?.profile.createdAtMillis ?? -Infinity;
+    const time = profile.createdAtMillis ?? -Infinity;
+    if (!existing || time > previousTime) {
+      byEmail.set(email, { profile, ambiguous: false });
+    } else if (time === previousTime && profile.uid !== existing.profile.uid) {
+      existing.ambiguous = true;
+    }
+  }
+  return byEmail;
+}
+
 export function buildAccessRoster(
   approvals: readonly AccessEntry[],
   profiles: readonly AccessEntry[],
