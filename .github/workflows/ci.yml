@@ -18,6 +18,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check director sign-in removal
+        run: python3 -m unittest discover -s tests -p 'test_delete_auth_signins.py'
       - run: npm test
       - uses: actions/setup-java@v4
         with:
