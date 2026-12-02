@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { automaticMenteeNotice, buildAccessRoster, normalizeAccountEmail } from "./account-access";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { automaticMenteeNotice, buildAccessRoster, indexRosterProfiles, normalizeAccountEmail } from "./account-access";
 import {
   readableFirebaseError,
   resetMenteeProgress,
@@ -38,6 +38,101 @@ const requestedMenteeApprovals: ApprovedUser[] = [
   },
 ];
 
+const deleteSignInTool = "https://raw.githubusercontent.com/theeray/DC-Badge-Tracker/ad594253f431f2defea5f04a9398c5aed2485b74/scripts/delete-auth-signins.py";
+
+function DeleteSignIn() {
+  const [email, setEmail] = useState("");
+  const [command, setCommand] = useState("");
+  const [copyMessage, setCopyMessage] = useState("");
+  const commandField = useRef<HTMLTextAreaElement>(null);
+
+  const prepare = (event: React.FormEvent) => {
+    event.preventDefault();
+    const target = normalizeAccountEmail(email);
+    const argument = "'" + target.replaceAll("'", "'\\''") + "'";
+    setCommand(`tool=$(mktemp) && curl -fsSL "${deleteSignInTool}" -o "$tool" && python3 "$tool" -- ${argument}`);
+    setCopyMessage("");
+  };
+
+  const copyCommand = async () => {
+    const field = commandField.current;
+    if (!field) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      if (field === commandField.current) setCopyMessage("Command copied.");
+    } catch {
+      if (field === commandField.current) {
+        field.focus();
+        field.select();
+        setCopyMessage("Command selected. Use Copy on your device.");
+      }
+    }
+  };
+
+  return (
+    <section className="admin-bulk-card" aria-labelledby="delete-sign-in-title">
+      <div>
+        <h2 id="delete-sign-in-title">Delete a sign-in</h2>
+        <p>
+          Use the member's exact email, even if they have no roster entry.
+          When the member registers again, they receive a new account ID. Earlier progress,
+          hours, and other records stay with the old ID. Existing roster approvals still apply.
+        </p>
+      </div>
+      <div className="member-profile-form">
+        <form onSubmit={prepare}>
+          <label>
+            <span>Member email</span>
+            <input
+              type="email"
+              maxLength={254}
+              autoComplete="off"
+              required
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setCommand("");
+                setCopyMessage("");
+              }}
+            />
+          </label>
+          <button className="primary-button" type="submit">Prepare deletion</button>
+        </form>
+        {command && (
+          <>
+            <label>
+              <span>Cloud Shell command</span>
+              <textarea
+                ref={commandField}
+                value={command}
+                readOnly
+                rows={3}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </label>
+            <p>
+              Paste the command into Cloud Shell using a Google account with permission to delete
+              Firebase users. Review the address and enter <strong>DELETE</strong> to confirm.
+            </p>
+            <div className="profile-form-actions">
+              <button className="secondary-button" type="button" onClick={copyCommand}>Copy command</button>
+              <a
+                className="primary-button"
+                href="https://console.cloud.google.com/welcome?project=digital-corps-badge-tracker&amp;cloudshell=true"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open Cloud Shell
+              </a>
+            </div>
+            {copyMessage && <p role="status">{copyMessage}</p>}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export default function AdminPanel({
   currentDirector,
 }: {
@@ -45,7 +140,7 @@ export default function AdminPanel({
 }) {
   const [approvals, setApprovals] = useState<ApprovedUser[]>([]);
   const [approvalsLoaded, setApprovalsLoaded] = useState(false);
-  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [profiles, setProfiles] = useState<UserProfile[] | null>(null);
   const [draft, setDraft] = useState<ApprovedUser>(emptyApproval);
   const [message, setMessage] = useState("");
   const [busyEmail, setBusyEmail] = useState("");
@@ -68,12 +163,12 @@ export default function AdminPanel({
   }, []);
 
   const profilesByEmail = useMemo(
-    () => new Map(profiles.map((profile) => [normalizeAccountEmail(profile.email), profile])),
+    () => indexRosterProfiles(profiles ?? []),
     [profiles],
   );
   const accessRoster = useMemo(
-    () => buildAccessRoster(approvals, profiles),
-    [approvals, profiles],
+    () => buildAccessRoster(approvals, [...profilesByEmail.values()].map(({ profile }) => profile)),
+    [approvals, profilesByEmail],
   );
   const awaitingActivation = approvals.filter(
     (approval) => approval.active && !profilesByEmail.has(normalizeAccountEmail(approval.email)),
@@ -128,9 +223,13 @@ export default function AdminPanel({
     setMessage("");
     try {
       const next = { ...approval, ...updates };
-      const profile = profilesByEmail.get(normalizeAccountEmail(approval.email));
-      if (profile) {
-        await updateActivatedUser(profile, updates);
+      const match = profilesByEmail.get(normalizeAccountEmail(approval.email));
+      if (match?.ambiguous) {
+        setMessage("Several saved profiles share this email. Verify the current UID in Firebase before changing access.");
+        return;
+      }
+      if (match) {
+        await updateActivatedUser(match.profile, updates);
       } else {
         await saveApprovedUser(next);
       }
@@ -222,7 +321,7 @@ export default function AdminPanel({
           </p>
         </div>
         <div className="project-count">
-          <strong>{profiles.length}</strong>
+          <strong>{profilesByEmail.size}</strong>
           <span>activated<br />accounts</span>
         </div>
       </section>
@@ -352,6 +451,8 @@ export default function AdminPanel({
         </form>
       </section>
 
+      <DeleteSignIn />
+
       {message ? <p className="admin-message" role="status">{message}</p> : null}
 
       <section className="admin-roster">
@@ -374,9 +475,15 @@ export default function AdminPanel({
             </thead>
             <tbody>
               {accessRoster.map((approval) => {
-                const profile = profilesByEmail.get(normalizeAccountEmail(approval.email));
+                const match = profilesByEmail.get(normalizeAccountEmail(approval.email));
+                const profile = match?.ambiguous ? undefined : match?.profile;
                 const busy = busyEmail === approval.email;
-                const isCurrentDirector = profile?.uid === currentDirector.uid;
+                const isCurrentDirector = profile?.uid === currentDirector.uid
+                  || normalizeAccountEmail(approval.email) === normalizeAccountEmail(currentDirector.email);
+                const lockAccess = profiles === null || busy || isCurrentDirector || Boolean(match?.ambiguous);
+                let accountStatus = profile ? "Activated" : "Awaiting member";
+                if (profiles === null) accountStatus = "Loading profiles…";
+                if (match?.ambiguous) accountStatus = "Several profiles share this email. Verify the UID in Firebase.";
                 return (
                   <tr key={approval.email}>
                     <td>
@@ -385,14 +492,14 @@ export default function AdminPanel({
                     </td>
                     <td>
                       <span className={profile ? "account-live" : "account-pending"}>
-                        {profile ? "Activated" : "Awaiting member"}
+                        {accountStatus}
                       </span>
                     </td>
                     <td>
                       <select
                         aria-label={`Role for ${approval.displayName}`}
                         value={approval.role}
-                        disabled={busy || isCurrentDirector}
+                        disabled={lockAccess}
                         onChange={(event) =>
                           updateMember(approval, {
                             role: event.target.value as AppRole,
@@ -409,7 +516,7 @@ export default function AdminPanel({
                       <button
                         type="button"
                         className={approval.active ? "access-active" : "access-paused"}
-                        disabled={busy || isCurrentDirector}
+                        disabled={lockAccess}
                         onClick={() =>
                           updateMember(approval, {
                             role: approval.role,
